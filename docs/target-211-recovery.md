@@ -10,23 +10,24 @@ All function addresses below are even Thumb entry VAs; callables set bit 0.
 
 ## Symbol pack status
 
-`AstralSightStudios/Canopus` already contained 52 of the 53 bindings required
-by `astrolink` in `generated_xiaomi_band_11_4_100_211.rs` (46 callables + 6
-globals). Only `l2cap_register_psm_handler` was missing its
-`callable_address` because its symbol record remained `CANDIDATE`.
+`../Canopus-Private` (`targets/xiaomi-band-11-4.100.211`) already contained 52
+of the 53 bindings required by `astrolink` in
+`generated_xiaomi_band_11_4_100_211.rs` (46 callables + 6 globals). Only
+`l2cap_register_psm_handler` was missing its `callable_address` because its
+symbol record remained `CANDIDATE`.
 
 ### Audited promotion: `l2cap_register_psm_handler`
 
 Decompilation of `sub_C871388` from the exact `.211` `vela_ap.bin` confirms
 exact parity with `.155`/`.179`:
 
-1. Appends node `a3` to `(*dword_200BE970) + 16` via `sub_C8712DE`
-   (`l2cap_queue_push`).
+1. Appends node `a3` to `(*dword_200BE970) + 16` via
+   `sub_C8712DE((*dword_200BE970) + 16, a3)` (`l2cap_queue_push`).
 2. Reads transport `*(uint8_t *)(a3 + 6)` and accepts `{2, 3}`; for transport
    `3` (LE), restricts dynamic PSM to `128..=255` (`0x80..=0xff`).
-3. Checks uniqueness via `sub_C86CF74` (`l2cap_find_le_psm`).
-4. Allocates 8 bytes via `sub_C351724` (`bt_alloc`) and invokes callback
-   `(*(fn *)a3)(9, buf)` (`COC_EVENT_PSM_REGISTERED = 9`).
+3. Checks uniqueness via `sub_C86CF74(v10, v6) == a3` (`l2cap_find_le_psm`).
+4. Allocates 8 bytes via `sub_C351724(8u)` (`bt_alloc`) and invokes callback
+   `(*(fn *)a3)(9, v15)` (`COC_EVENT_PSM_REGISTERED = 9`).
 
 The record `xiaomi-band-11-4.100.211.private_abi.l2cap_register_psm_handler.json`
 was promoted to `STATIC_RECOVERED` with `proof.static = "recovered"` and
@@ -93,12 +94,12 @@ was promoted to `STATIC_RECOVERED` with `proof.static = "recovered"` and
 
 ## Entry signatures (`vela_ap.bin`, offset = `VA - 0x0C0C0000`)
 
-| Function | VA | First 12 bytes |
-| --- | --- | --- |
-| `ble_advertising_start` | `0x0c46bf60` | `2d e9 f0 47 ad f5 32 7d 00 af 8a 46` |
-| `ble_scan_start` | `0x0c46c04e` | `2d e9 f0 43 05 46 ad f5 33 7d 00 af` |
-| `bt_queue_external` | `0x0c87234c` | `2d e9 f0 4f 83 b0 df f8 c4 a0 81 46` |
-| `l2cap_connect_handler` | `0x0c879404` | `2d e9 f0 47 82 b0 16 7a 14 46 06 f0` |
+| Function | VA | File offset | First 12 bytes |
+| --- | --- | --- | --- |
+| `ble_advertising_start` | `0x0c46bf60` | `0x3abf60` | `2d e9 f0 47 ad f5 32 7d 00 af 8a 46` |
+| `ble_scan_start` | `0x0c46c04e` | `0x3ac04e` | `2d e9 f0 43 05 46 ad f5 33 7d 00 af` |
+| `bt_queue_external` | `0x0c87234c` | `0x7b234c` | `2d e9 f0 4f 83 b0 df f8 c4 a0 81 46` |
+| `l2cap_connect_handler` | `0x0c879404` | `0x7b9404` | `2d e9 f0 47 82 b0 16 7a 14 46 06 f0` |
 
 All four sequences are byte-for-byte identical to `.155` and `.179`.
 
@@ -113,10 +114,14 @@ No structure offsets changed relative to `.155`/`.179`:
   `taskinfo + 4*(key+4)`; `0x0c332d30`/`0x0c332c42`/`0x0c334a88` confirm
   `tcb+8`, `group+96`, 8 descriptors per row, file refcount `+4`;
   `0x0c8dd6a8` (`nx_pipe`) registers `/var/pipe/%d` with `0x2cb16484`.
-- **GAP**: `0x0c46bf60` (`ble_advertising_start`) allocates 16-byte callback
-  record and sends IPC opcode `67`; `0x0c46c004` (adv stop) sends opcode `68`;
-  `0x0c46c04e` (`ble_scan_start`) allocates 616-byte (`0x268`) handle and
-  sends opcode `237`; `0x0c46c0d0` (scan stop) sends opcode `238`.
+- **GAP**: `0x0c46bf60` (`ble_advertising_start`) allocates a 16-byte callback
+  record and sends IPC opcode `67`; `0x0c46c024` (`ble_advertising_stop`,
+  exported null-checking wrapper at `adv_start + 0xc4`) tail-calls internal
+  helper `0x0c46c004`, which sends IPC opcode `68`; `0x0c46c04e`
+  (`ble_scan_start`) allocates a 616-byte (`0x268`) handle and sends IPC opcode
+  `237`; `0x0c46c0f0` (`ble_scan_stop`, exported null-checking wrapper at
+  `scan_start + 0xa2`) tail-calls internal helper `0x0c46c0d0`, which sends IPC
+  opcode `238`.
 - **LE CoC**: `0x0c879404` (`l2cap_connect_handler`) reads CID `+0`, PSM `+2`,
   flags `+8`, callback `+12`, address `+16`, address type `+22`, transport
   `+23`, and forwards `request+24` to `0x0c86db94`, which reads MTU `+28`,
@@ -140,7 +145,7 @@ Verified in WSL2 Ubuntu (`rustc 1.98.0`, `clang 18.1.3`, `ld.lld 18.1.3`,
   - `build/xiaomi-band-11-4.100.211/astrolink.elf` (114,712 bytes)
   - SHA-256: `48468ca371dcf0f9dfad5051d5b76b061d9c9ba0ff3b3cf4bd83490f94518607`
   - `PASS (15 sections, 71225 resident bytes, 0 undefined, 1221 relocs, 1 ctors, 1 dtors)`
-- `canopus package --build --installer` (`version_code = 46`):
+- `canopus package --build --installer` (`version_code = 46`, subsequently bumped to `47` in `Canopus.toml` to avoid colliding with PR #1):
   - All 11 targets built and verified (`PASS`)
   - `dist/astrolink-0.1.1.canopus` (1,200,128 bytes)
   - SHA-256: `fe4c0031c46772ea7836147f7537c073bd020b11437bfd6056134210f190fcdc`
@@ -164,5 +169,6 @@ package (`dist/astrolink-0.1.1.canopus`, `version_code = 46`):
 
 ## Limits
 
-The isolated 18-check Mirage probe and long-term coexistence/stress testing
-have not been recorded separately by this document.
+Explicit SDU boundary sweeps (`0/1/511/512` B), repeated disconnect/reconnect
+stress testing, the isolated 18-check Mirage probe, and long-term
+coexistence/stress testing have not been recorded separately by this document.
